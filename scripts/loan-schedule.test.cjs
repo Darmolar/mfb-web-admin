@@ -10,7 +10,7 @@ const sample = 'installment_number,due_date,principal_due,interest_due,total_due
 
 test('the documented CSV parses, with or without a header, and is re-sent with a header', () => {
   for (const text of [sample, sample.split('\n').slice(1).join('\r\n')]) {
-    const r = S.parseScheduleCsv(text, 20000);
+    const r = S.parseScheduleCsv(text, 20000, undefined, '2026-11-01'); // fixed "today": the sample dates must stay in the future
     assert.deepEqual(plain(r.errors), []); assert.deepEqual(plain(r.warnings), []);
     assert.deepEqual(plain(r.rows.map(x => [x.installment, x.dueDate, x.total])), [[1, '2026-12-01', 12500], [2, '2027-01-01', 12500]]);
     // Whatever the server does with line 1, instalment 1 survives.
@@ -31,7 +31,7 @@ test('bad rows are reported by line and block the upload', () => {
 });
 
 test('principal that does not match the approved amount, or dates out of order, are warnings', () => {
-  const r = S.parseScheduleCsv('1,2027-01-01,10000,2500,12500\n2,2026-12-01,10000,2500,12500\n', 100000);
+  const r = S.parseScheduleCsv('1,2027-01-01,10000,2500,12500\n2,2026-12-01,10000,2500,12500\n', 100000, undefined, '2026-11-01');
   assert.deepEqual(plain(r.errors), []);
   assert.equal(r.warnings.length, 2);
   assert.match(r.warnings[1], /approved amount is ₦100,000/);
