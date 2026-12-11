@@ -17,7 +17,7 @@ test('disburse is worded as marking, not paying out', () => {
 });
 
 test('the loan account is still required before Disburse, for core-banking balances in the app', () => {
-  assert.match(ui, /disabled=\{!app\.coreLoanAccount\}/);
+  assert.match(ui, /disabled=\{!app\.coreLoanAccount( \|\| [^}]+)?\}/); // 9 Dec: also blocked when it is the customer's own account
   assert.match(ui, /footer\('Mark as disbursed', 'primary', !app\.coreLoanAccount/);
   assert.match(ui, /so the app can show the customer their balance from core banking/);
 });

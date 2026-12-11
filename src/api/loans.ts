@@ -133,6 +133,8 @@ export function loanProductPayload(f: LoanProductForm, adminId: string): { paylo
 
 export type LoanCustomer = {
   id: string; name: string; username: string; accountNumber: string; phone: string; email: string; bvn: string
+  /** The customer's old (pre-migration) account number, if any. */
+  legacyAccountNumber: string
   tier: string; status: string; blocked: boolean; blockReason: string; cbaVerified: boolean | null
   occupation: string; employer: string; address: string; createdAt: string
 }
@@ -176,7 +178,7 @@ function readLoanCustomer(c: unknown): LoanCustomer | null {
   return {
     id: str(c.id),
     name: [str(c.firstName), str(c.middleName), str(c.lastName)].filter(Boolean).join(' ') || str(c.username),
-    username: str(c.username), accountNumber: str(c.accountNumber), phone: str(c.phoneNumber), email: str(c.email), bvn: str(c.bvn),
+    username: str(c.username), accountNumber: str(c.accountNumber), legacyAccountNumber: str(c.legacyAccountNumber), phone: str(c.phoneNumber), email: str(c.email), bvn: str(c.bvn),
     tier: str(c.accountTier), status: str(c.status).toUpperCase(), blocked: c.txnBlocked === true, blockReason: str(c.txnBlockReason),
     cbaVerified: typeof c.cbaVerified === 'boolean' ? c.cbaVerified : null,
     occupation: str(c.occupation), employer: str(c.employer), address: str(c.residentialAddress), createdAt: str(c.createdAt),
@@ -332,4 +334,18 @@ export function loanActions(status: string) {
 export function cleanLoanAccount(value: string): string | undefined {
   const v = value.trim()
   return /^[A-Za-z0-9-]{6,30}$/.test(v) ? v : undefined
+}
+
+/**
+ * Why a typed loan account can't be saved, or null. Bank, 9 Dec 2026: loan LN6055C7E7EF had the customer's own
+ * savings account (1020105803) saved as its loan account, so the app showed that as the "Loan Account" and
+ * core-details would read the savings account. The loan account is a separate account in core banking.
+ */
+export function loanAccountProblem(value: string, customer: Pick<LoanCustomer, 'accountNumber' | 'legacyAccountNumber'> | null | undefined): string | null {
+  if (!value.trim()) return null
+  const clean = cleanLoanAccount(value)
+  if (!clean) return 'Use 6–30 letters, digits or dashes, with no spaces.'
+  const own = [customer?.accountNumber, customer?.legacyAccountNumber].filter(Boolean)
+  if (own.includes(clean)) return "That is the customer's own savings/current account. Enter the loan account opened for this loan in core banking."
+  return null
 }

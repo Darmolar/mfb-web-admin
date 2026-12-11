@@ -11,7 +11,7 @@ import {
 } from '../../api'
 import { readRequirements } from '../../api/cards'
 import {
-  DECLINE_REASONS, appRepayment, cleanLoanAccount, eligibilityChecks, employmentLabel, loanActions, loanStatus, readLoanApp, readLoanProducts,
+  DECLINE_REASONS, appRepayment, cleanLoanAccount, loanAccountProblem, eligibilityChecks, employmentLabel, loanActions, loanStatus, readLoanApp, readLoanProducts,
   repaymentEstimate, type CheckResult, type LoanApp, type LoanProductRecord,
 } from '../../api/loans'
 import { useApi } from '../../hooks/useApi'
@@ -105,6 +105,7 @@ export function LoanApplicationDetailsPage() {
   const { app, product, requirements } = data
   const status = loanStatus(app.status)
   const acts = loanActions(app.status)
+  const savedAccountProblem = app.coreLoanAccount ? loanAccountProblem(app.coreLoanAccount, app.customer) : null
   const rep = appRepayment(app)
   const checks = eligibilityChecks(app, product)
   const done = (msg: string) => { setAction(null); setNotice(msg); setReload(n => n + 1) }
@@ -152,8 +153,9 @@ export function LoanApplicationDetailsPage() {
               </Button>
             )}
             {acts.canDisburse && (
-              <Button onClick={() => setAction('disburse')} disabled={!app.coreLoanAccount}
-                title={app.coreLoanAccount ? undefined : 'Set the core banking loan account number first, so the app can show the customer their balance from core banking.'}>
+              <Button onClick={() => setAction('disburse')} disabled={!app.coreLoanAccount || !!savedAccountProblem}
+                title={!app.coreLoanAccount ? 'Set the core banking loan account number first, so the app can show the customer their balance from core banking.'
+                  : savedAccountProblem ? "The saved loan account is the customer's own account. Change it to the loan account from core banking first." : undefined}>
                 <Banknote size={15} /> Disburse
               </Button>
             )}
@@ -161,6 +163,19 @@ export function LoanApplicationDetailsPage() {
         </div>
         <LoanSteps app={app} />
       </section>
+
+      {acts.canSendOffer && !app.offerAccepted && scheduleCount === 0 && (
+        <div role="alert" className="text-xs font-semibold rounded-xl px-4 py-3 border bg-amber-50 border-amber-200 text-amber-800 flex items-start gap-2">
+          <AlertTriangle size={15} className="shrink-0 mt-px" />
+          <span>The customer can't accept this offer yet. Upload the repayment schedule below: until then the app shows "Waiting for schedule".</span>
+        </div>
+      )}
+      {acts.canSetLoanAccount && savedAccountProblem && (
+        <div role="alert" className="text-xs font-semibold rounded-xl px-4 py-3 border bg-red-50 border-red-200 text-red-700 flex items-start gap-2">
+          <AlertTriangle size={15} className="shrink-0 mt-px" />
+          <span>The saved loan account <span className="font-mono">{app.coreLoanAccount}</span> is the customer's own account, not a loan account. Change it to the loan account from core banking.</span>
+        </div>
+      )}
 
       {notice && (
         <div className="text-xs font-semibold rounded-xl px-4 py-3 border bg-emerald-50 border-emerald-100 text-emerald-700 flex justify-between gap-4">
@@ -427,7 +442,7 @@ function DecisionModals({ app, product, action, onClose, onDone, adminId, schedu
 
   // Optional at approval (the bank may open the core loan account later); required in its own window.
   const cleanAccount = cleanLoanAccount(loanAccount)
-  const accountError = loanAccount.trim() && !cleanAccount ? 'Use 6–30 letters, digits or dashes, with no spaces.' : null
+  const accountError = loanAccountProblem(loanAccount, app.customer)
 
   async function run(fn: () => Promise<unknown>, msg: string) {
     setBusy(true); setErr(null)
@@ -477,16 +492,16 @@ function DecisionModals({ app, product, action, onClose, onDone, adminId, schedu
       </Modal>
 
       <Modal open={action === 'loanAccount'} onClose={onClose} title={app.coreLoanAccount ? 'Change loan account' : 'Set loan account'} width="max-w-lg"
-        footer={footer('Save loan account', 'primary', !cleanAccount || cleanAccount === app.coreLoanAccount, () =>
+        footer={footer('Save loan account', 'primary', !cleanAccount || !!accountError || cleanAccount === app.coreLoanAccount, () =>
           run(() => setLoanAccount(app.id, { adminId, loanAccountNumber: cleanAccount! }), `Loan account ${cleanAccount} saved for ${app.number}.`))}>
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            The loan account opened for this loan in the core banking system. The bank pays the loan out through it, so it must be set before disbursing.
+            The loan account opened for this loan in the core banking system. It is not the customer's savings or current account: the app reads the loan balance and repayments from it. It must be set before disbursing.
           </p>
           <LoanAccountField value={loanAccount} onChange={setLoanAccountInput} error={accountError} placeholder="e.g. 3000012345" large autoFocus
             hint={<span className="text-red-400">*</span>} />
           <p className="text-xs text-slate-500">
-            {app.customer?.name ?? 'Customer'} · <span className="font-mono">{app.customer?.accountNumber ?? '—'}</span> · {naira(app.approved ?? app.requested)}
+            {app.customer?.name ?? 'Customer'} · {naira(app.approved ?? app.requested)} · customer's own account <span className="font-mono">{app.customer?.accountNumber || '—'}</span> (not the loan account)
           </p>
         </div>
       </Modal>
@@ -510,7 +525,7 @@ function DecisionModals({ app, product, action, onClose, onDone, adminId, schedu
       </Modal>
 
       <Modal open={action === 'disburse'} onClose={onClose} title="Mark loan as disbursed" width="max-w-lg"
-        footer={footer('Mark as disbursed', 'primary', !app.coreLoanAccount, () =>
+        footer={footer('Mark as disbursed', 'primary', !app.coreLoanAccount || !!loanAccountProblem(app.coreLoanAccount, app.customer), () =>
           run(() => disburseLoan(app.id, adminId), `${app.number} marked as disbursed. Make sure ${app.customer?.name ?? 'the customer'} has been credited in core banking.`))}>
         <div className="space-y-4">
           <div className="rounded-xl bg-slate-50 px-4 py-4 text-center">
